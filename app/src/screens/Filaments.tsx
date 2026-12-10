@@ -6,6 +6,7 @@ import { supabase } from '../supabase'
 import { Empty, Group, Sheet, Skeleton, Stat } from '../ui'
 import ColorRows, { type ColorRow } from '../ColorRows'
 import { parseUses } from '../cost'
+import FilamentPlan from './FilamentPlan'
 
 // shortcut: cor deduzida do nome porque filaments não tem coluna de cor; trocar por f.color se um dia existir
 const COLORS: [RegExp, string][] = [
@@ -108,6 +109,8 @@ export default function Filaments() {
             ))}
         </section>
       )}
+
+      {loaded && filaments.length > 0 && <FilamentPlan filaments={filaments} prints={prints} />}
 
       <Group title="Testes e falhas">
         {prints.filter(p => !p.product_id).slice(0, 5).map(p => (

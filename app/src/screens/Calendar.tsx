@@ -1,11 +1,13 @@
 import { useRef, useState } from 'react'
 import { ChevronLeft, ChevronRight } from 'lucide-react'
-import { eur, grams, useRows, type Filament, type Print, type Product, type Profile, type Sale } from '../db'
+import { eur, grams, useRows, type Filament, type Print, type Product, type Note, type Profile, type Sale } from '../db'
+import Notes from '../Notes'
+import ShipWarnings from '../ShipWarnings'
 import { calendarEvents, dayKeyOf, filamentNeeded, pieceStock, type CalKind } from '../stats'
 import { saleCoder } from './Sales'
 import { tint } from './Filaments'
 import { initials } from './Products'
-import { Group } from '../ui'
+import { Group, More } from '../ui'
 
 const LABEL: Record<CalKind, string> = { atrasado: 'Envio atrasado', prazo: 'Prazo de envio', venda: 'Venda', concluida: 'Concluída', receber: 'Enviada, por receber' }
 const ORDER: CalKind[] = ['atrasado', 'prazo', 'receber', 'venda', 'concluida']
@@ -14,12 +16,13 @@ const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
 
 /** Calendário das vendas: prazos de envio da Vinted (5 dias úteis), atrasos, vendas, concluídas e por receber.
  *  No Início aparece com `onOpen`, compacto (só a semana atual), e o botão leva à página só dele. */
-export default function Calendar({ onOpen }: { onOpen?: () => void }) {
+export default function Calendar({ onOpen, onSell }: { onOpen?: () => void; onSell?: () => void }) {
   const [sales] = useRows<Sale>('sales')
   const [products] = useRows<Product>('products')
   const [prints] = useRows<Print>('prints')
   const [filaments] = useRows<Filament>('filaments')
   const [people] = useRows<Profile>('profiles')
+  const [notes] = useRows<Note>('notes')
   const now = new Date()
   const [month, setMonth] = useState(() => new Date(now.getFullYear(), now.getMonth(), 1))
   const [sel, setSel] = useState(dayKeyOf(now))
@@ -40,8 +43,9 @@ export default function Calendar({ onOpen }: { onOpen?: () => void }) {
   // Avisos do topo
   const late = [...ev.values()].flat().filter(e => e.kind === 'atrasado').map(e => e.sale)
   const { need } = filamentNeeded(products, pieceStock(prints, sales, products))
-  const short = [...need].map(([f, g]) => ({ f: filaments.find(x => x.id === f), g })).filter(x => x.g > (x.f?.stock_g ?? 0))
+  const short = [...need].map(([id, g]) => ({ id, f: filaments.find(x => x.id === id), g })).filter(x => x.f && x.g > x.f.stock_g) // sem os rolos carregados não avisa
   const owed = sales.filter(x => x.shipped_at && !x.paid)
+  const reminders = notes.filter(n => !n.done && n.due && n.due <= dayKeyOf(now)) // lembretes do dia ou já passados
 
   // Grelha do mês, a começar à segunda
   const first = (month.getDay() + 6) % 7
@@ -60,11 +64,14 @@ export default function Calendar({ onOpen }: { onOpen?: () => void }) {
 
   return (
     <div className="cal">
-      {(late.length > 0 || short.length > 0 || owed.length > 0) && (
-        <Group title="Avisos" tone="warn">
-          {late.length > 0 && <div className="cell"><span className="cell-main"><strong>{late.length} {late.length === 1 ? 'envio atrasado' : 'envios atrasados'}</strong><small>{late.map(code).join(' · ')}</small></span></div>}
-          {short.map(({ f, g }) => <div key={f?.id} className="cell"><span className="cell-main"><strong>{f?.name ?? 'Rolo'} não chega</strong><small>precisa {grams(g)} · há {grams(f?.stock_g ?? 0)}</small></span></div>)}
-          {owed.length > 0 && <div className="cell"><span className="cell-main"><strong>Por receber {eur(owed.reduce((a, x) => a + x.quantity * x.unit_price, 0))}</strong><small>{owed.length} {owed.length === 1 ? 'venda enviada' : 'vendas enviadas'} sem pagamento</small></span></div>}
+      {/* só na página do calendário: no Início já estão em "Atenção" */}
+      {onSell && <div className="ship-list"><ShipWarnings sales={sales} products={products} people={people} onSell={onSell} /></div>}
+      {(late.length > 0 || short.length > 0 || owed.length > 0 || reminders.length > 0) && (
+        <Group title="Avisos" tone="warn" id="cal-avisos">
+          {late.length > 0 && <div className="cell"><i className="cal-dot k-atrasado" aria-hidden /><span className="cell-main"><strong>{late.length} {late.length === 1 ? 'envio atrasado' : 'envios atrasados'}</strong><small>{late.map(code).join(' · ')}</small></span></div>}
+          {short.map(({ id, f, g }) => <div key={id} className="cell"><span className="cell-main"><strong>{f?.name ?? 'Rolo'} não chega</strong><small>precisa {grams(g)} · há {grams(f?.stock_g ?? 0)}</small></span></div>)}
+          {reminders.length > 0 && <div className="cell"><i className="cal-dot k-nota" aria-hidden /><span className="cell-main"><strong>{reminders.length} {reminders.length === 1 ? 'lembrete' : 'lembretes'}</strong><small>{reminders.map(n => n.body).join(' · ')}</small></span></div>}
+          {owed.length > 0 && <div className="cell"><i className="cal-dot k-receber" aria-hidden /><span className="cell-main"><strong>Por receber {eur(owed.reduce((a, x) => a + x.quantity * x.unit_price, 0))}</strong><small>{owed.length} {owed.length === 1 ? 'venda enviada' : 'vendas enviadas'} sem pagamento</small></span></div>}
         </Group>
       )}
 
@@ -91,27 +98,30 @@ export default function Calendar({ onOpen }: { onOpen?: () => void }) {
             if (!d) return <span key={`b${i}`} />
             const k = dayKeyOf(d), es = ev.get(k) ?? []
             const kinds = ORDER.filter(o => es.some(e => e.kind === o))
+            const noted = notes.some(n => n.due === k && !n.done)
             return (
-              <button key={k} className={`cal-day ${k === sel ? 'on' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}`} onClick={() => setSel(k)} aria-label={`${d.getDate()}: ${kinds.map(o => LABEL[o]).join(', ') || 'nada'}`}>
+              <button key={k} className={`cal-day ${k === sel ? 'on' : ''} ${k === today ? 'today' : ''} ${k < today ? 'past' : ''}`} onClick={() => setSel(k)} aria-label={`${d.getDate()}: ${[...kinds.map(o => LABEL[o]), ...(noted ? ['Nota'] : [])].join(', ') || 'nada'}`}>
                 <span className="cal-n">{d.getDate()}</span>
-                <span className="cal-dots" aria-hidden>{kinds.map(o => <i key={o} className={`k-${o}`} />)}</span>
+                <span className="cal-dots" aria-hidden>{kinds.map(o => <i key={o} className={`k-${o}`} />)}{noted && <i className="k-nota" />}</span>
               </button>
             )
           })}
         </div>
-        {!compact && <div className="cal-legend" aria-hidden>{ORDER.map(o => <span key={o}><i className={`cal-dot k-${o}`} />{LABEL[o]}</span>)}</div>}
+        {!compact && <div className="cal-legend" aria-hidden>{ORDER.map(o => <span key={o}><i className={`cal-dot k-${o}`} />{LABEL[o]}</span>)}<span><i className="cal-dot k-nota" />Nota</span></div>}
         </div>
       </section>
 
       {(!compact || picked.length > 0) && <Group key={sel} id="cal-dia" title={cap(new Date(`${sel}T12:00`).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' }))}>
-        {picked.length === 0 ? <p className="cal-none">Nada neste dia.</p> : picked.map((e, i) => (
-          <div key={i} className="cell">
+        {picked.length === 0 ? <p className="cal-none">Nada neste dia.</p> : <More items={picked}>{e => (
+          <div key={`${e.kind}-${e.sale.id}`} className="cell cal-row">
             {thumb(e.sale.product_id, e.kind)}
-            <span className="cell-main"><strong>{e.sale.quantity}× {name.get(e.sale.product_id)}</strong><small><span className={`cal-kind ${e.kind}`}>{LABEL[e.kind]}</span> · <span className="st-code">{code(e.sale)}</span>{e.sale.customer ? ` · ${e.sale.customer}` : ''}</small></span>
+            <span className="cell-main"><strong>{e.sale.quantity}× {name.get(e.sale.product_id)}</strong><small><span className={`cal-kind k-${e.kind}`}>{LABEL[e.kind]}</span> · <span className="st-code">{code(e.sale)}</span>{e.sale.customer ? ` · ${e.sale.customer}` : ''}</small></span>
             <span className="cell-value">{eur(e.sale.quantity * e.sale.unit_price)}</span>
           </div>
-        ))}
+        )}</More>}
       </Group>}
+
+      {!compact && <section className="group-wrap"><h2 className="group-title">Notas do dia</h2><Notes key={sel} day={sel} /></section>}
     </div>
   )
 }

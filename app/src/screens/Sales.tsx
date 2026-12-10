@@ -1,11 +1,14 @@
 import { useRef, useState, type CSSProperties, type FormEvent } from 'react'
-import { Check, Minus, Package, Pencil, Plus, Trash2, X } from 'lucide-react'
+import { Check, Minus, Package, Pencil, Plus, QrCode, Trash2, X } from 'lucide-react'
 import { day, eur, grams, monthName, num, thisMonth, removeWithUndo, save, useRows, type Filament, type Packaging, type Print, type Product, type Profile, type Sale, type Settings } from '../db'
 import { toast } from '../toast'
 import { scale } from '../cost'
 import { supabase } from '../supabase'
 import { filamentNeeded, giveBack, PHASES, phaseOf, pieceCost, pieceStock, profitSplit, saleCode, saleProfit, splitFees, toPrint } from '../stats'
-import { Empty, Fold, Sheet, Skeleton, useFresh } from '../ui'
+import { Empty, Fold, More, Sheet, Skeleton, useFresh } from '../ui'
+import DatePick from '../DatePick'
+import QrView from '../QrView'
+import { dropOld, storeQr } from '../photo'
 import { tint } from './Filaments'
 import { initials } from './Products'
 
@@ -41,6 +44,8 @@ export default function Sales() {
   const [shipping, setShipping] = useState<Sale | null>(null) // a enviar sem embalagem: perguntar qual
   const [deleting, setDeleting] = useState<Sale | null>(null) // venda já preparada: perguntar o que fazer ao filamento
   const [editing, setEditing] = useState<Sale | null>(null) // venda a preparar a corrigir (null = venda nova)
+  const [viewing, setViewing] = useState<number | null>(null) // venda cujo QR está no ecrã
+  const [qrFile, setQrFile] = useState<File | null>(null) // QR escolhido na folha, ainda por subir
   const [qty, setQty] = useState('1')
   // Lote: outros produtos vendidos juntos ao mesmo comprador (só numa venda nova). As taxas e portes repartem-se por todos.
   const [extras, setExtras] = useState<{ id: string; qty: string; price: string }[]>([])
@@ -55,8 +60,8 @@ export default function Sales() {
   }
   const [, redraw] = useState(0) // o lucro lê o formulário a cada alteração
   const cost = new Map(products.map(p => [p.id, settings[0] ? pieceCost(p, filaments, settings[0]) : null]))
-  const pick = (p: Product) => { setEditing(null); setPicked(p); setQty('1'); setExtras([]) }
-  const edit = (x: Sale) => { const p = products.find(q => q.id === x.product_id); if (!p) return; setEditing(x); setPicked(p); setQty(String(x.quantity)) }
+  const pick = (p: Product) => { setEditing(null); setPicked(p); setQty('1'); setExtras([]); setQrFile(null) }
+  const edit = (x: Sale) => { const p = products.find(q => q.id === x.product_id); if (!p) return; setEditing(x); setPicked(p); setQty(String(x.quantity)); setQrFile(null) }
   // Lucro do formulário, recalculado a cada alteração (antes de o formulário existir, usa os valores iniciais).
   const fd = formRef.current ? new FormData(formRef.current) : null
   const sheetSale = picked && { quantity: Math.round(num(qty)) || 0, unit_price: fd ? num(fd.get('price')) || 0 : editing?.unit_price ?? picked.sale_price ?? 0, fees: fd ? num(fd.get('fees')) || 0 : editing?.fees ?? 0 }
@@ -74,6 +79,8 @@ export default function Sales() {
   const code = saleCoder(sales, products, people)
   const recent = sales.slice(0, 50)
   const fresh = useFresh(sales.map(x => x.id), loaded)
+  const added = useRef(new Set<number>()) // a venda (ou lote) acabada de registar não fica atrás do "Ver mais"
+  if (fresh.size) added.current = fresh
 
   function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
@@ -95,6 +102,14 @@ export default function Sales() {
     // a embalagem só vai na primeira linha: um lote gasta uma embalagem
     const row = { ...common, packaging_id: f.get('pack') ? Number(f.get('pack')) : null, product_id: picked.id, quantity: Math.round(num(f.get('qty'))), unit_price: num(f.get('price')), fees: num(f.get('fees')) || 0 }
     if (!(row.quantity > 0) || !(row.unit_price >= 0)) return toast('Quantidade ou preço inválidos.', 'error')
+    // o QR sobe antes de gravar a venda; se a gravação falhar, apaga-se. Num lote fica só na primeira linha.
+    const store = async (q: (qr: { qr?: string }) => PromiseLike<{ error: { message: string } | null }>, done: string) => {
+      const path = qrFile && await storeQr(qrFile)
+      if (qrFile && !path) return false
+      const ok = await save(q(path ? { qr: path } : {}), done)
+      if (path) dropOld(ok ? editing?.qr ?? null : path, ok ? path : null)
+      return ok
+    }
     if (!editing && extras.length) {
       const rows = [row, ...extras.map(x => ({ ...common, product_id: Number(x.id), quantity: Math.round(num(x.qty)), unit_price: num(x.price) }))]
       if (rows.some(r => !r.product_id || !(r.quantity > 0) || !(r.unit_price >= 0))) return toast('No lote, escolha o produto, a quantidade e o preço de cada linha.', 'error')
@@ -102,12 +117,12 @@ export default function Sales() {
       const lot = crypto.randomUUID()
       const total = rows.reduce((a, r) => a + r.quantity * r.unit_price, 0)
       // um só pedido: ou entram todas as vendas do lote ou nenhuma
-      if (!(await save(supabase.from('sales').insert(rows.map((r, i) => ({ ...r, fees: split[i], lot }))), `Lote de ${rows.length} produtos registrado · ${eur(total)}${est === null ? '' : ` · lucro ${eur(est)}`}`))) return
+      if (!(await store(qr => supabase.from('sales').insert(rows.map((r, i) => ({ ...r, fees: split[i], lot, ...(i === 0 && qr) }))), `Lote de ${rows.length} produtos registrado · ${eur(total)}${est === null ? '' : ` · lucro ${eur(est)}`}`))) return
       close(); reload(); return
     }
     const profit = saleProfit(row, cost.get(picked.id) ?? null)
-    const q = editing ? supabase.from('sales').update(row).eq('id', editing.id) : supabase.from('sales').insert(row)
-    if (!(await save(q, `Venda de ${eur(row.quantity * row.unit_price)} ${editing ? 'corrigida' : 'registrada'}${profit === null ? '' : ` · lucro ${eur(profit)}`}`))) return
+    const q = (qr: { qr?: string }) => (editing ? supabase.from('sales').update({ ...row, ...qr }).eq('id', editing.id) : supabase.from('sales').insert({ ...row, ...qr }))
+    if (!(await store(q, `Venda de ${eur(row.quantity * row.unit_price)} ${editing ? 'corrigida' : 'registrada'}${profit === null ? '' : ` · lucro ${eur(profit)}`}`))) return
     close(); reload()
   }
 
@@ -138,6 +153,15 @@ export default function Sales() {
   async function ship(x: Sale, packaging_id: number | null) {
     setShipping(null)
     if (await save(supabase.from('sales').update({ shipped_at: new Date().toISOString(), ...(packaging_id && { packaging_id }) }).eq('id', x.id), `${code(x)} · Enviado`)) reload()
+  }
+  // num lote o QR fica numa das vendas e serve todas
+  const qrSale = (x: Sale) => (x.qr ? x : sales.find(y => x.lot && y.lot === x.lot && y.qr))
+  async function attach(x: Sale, file: File) {
+    const path = await storeQr(file)
+    if (!path) return
+    if (!(await save(supabase.from('sales').update({ qr: path }).eq('id', x.id), `${code(x)} · QR guardado`))) return dropOld(path, null)
+    dropOld(x.qr ?? null, path)
+    reload()
   }
   const markPaid = async (x: Sale) => { if (await save(supabase.from('sales').update({ paid: true }).eq('id', x.id), 'Marcada como paga')) reload() }
   // Por preparar: não gastou nada, apaga-se logo. Preparada: pergunta se o filamento volta ao stock.
@@ -230,7 +254,7 @@ export default function Sales() {
         return (
           <Fold key={ph} id={`venda-${ph}`} title={<>{label} <span className="count">{rows.length}</span></>} open={ph !== 'concluido'}>
             {rows.length === 0 ? <p className="group st-none">Nenhuma venda.</p> : <div className="group">
-            {rows.map(x => {
+            <More items={rows} pinned={x => added.current.has(x.id)}>{x => {
               const short = Math.min(x.quantity, Math.max(0, -(stock.get(x.product_id) ?? 0)))
               return (
                 <div key={x.id} className={`cell st-todo ${fresh.has(x.id) ? 'fresh' : ''}`}>
@@ -240,6 +264,11 @@ export default function Sales() {
                   <span className="st-actions">
                     {!x.paid && <button className="pill st-recv" onClick={() => markPaid(x)}>Recebido {eur(x.quantity * x.unit_price)}</button>}
                     {next && <button className="pill st-go" onClick={() => once(`p${x.id}`, () => advance(x))} disabled={!!busy}><Check size={16} aria-hidden /> {busy === `p${x.id}` ? 'Salvando…' : next}</button>}
+                    {!x.shipped_at && (qrSale(x)
+                      ? <button className="pill" onClick={() => setViewing(x.id)}><QrCode size={16} aria-hidden /> QR</button>
+                      : <label className="pill quiet st-qr"><QrCode size={16} aria-hidden /> {busy === `qr${x.id}` ? 'Salvando…' : 'Adicionar QR'}
+                          <input className="sr-only" type="file" accept="image/*" disabled={!!busy} onChange={e => { const file = e.target.files?.[0]; e.target.value = ''; if (file) once(`qr${x.id}`, () => attach(x, file)) }} />
+                        </label>)}
                     {ph === 'imprimir' && <>
                       <button className="icon-btn quiet" onClick={() => edit(x)} aria-label="Corrigir venda"><Pencil size={18} /></button>
                       <button className="icon-btn quiet" onClick={() => cancel(x)} aria-label="Cancelar venda"><X size={18} /></button>
@@ -247,7 +276,7 @@ export default function Sales() {
                   </span>
                 </div>
               )
-            })}
+            }}</More>
             </div>}
             {ph === 'imprimir' && (() => {
               // filamento para as peças que faltam, por rolo, comparado com o que há
@@ -278,7 +307,7 @@ export default function Sales() {
             <div key={d.label} className="st-day">
               <h3 className="pp-day">{d.label}</h3>
               <div className="group">
-                {d.items.map(x => (
+                <More items={d.items}>{x => (
                   <div key={x.id} className={`cell ${fresh.has(x.id) ? 'fresh' : ''}`}>
                     {thumb(x.product_id)}
                     <span className="cell-main">
@@ -291,13 +320,18 @@ export default function Sales() {
                     </span>
                     <button className="icon-btn quiet" onClick={() => remove(x)} aria-label="Excluir venda"><Trash2 size={18} /></button>
                   </div>
-                ))}
+                )}</More>
               </div>
             </div>
           ))}
           </div>
         </Fold>
       )}
+
+      {(() => {
+        const x = sales.find(y => y.id === viewing), holder = x && qrSale(x)
+        return holder && <QrView path={holder.qr!} title={`${code(x)} · ${name.get(x.product_id)}`} onReplace={file => once(`qr${holder.id}`, () => attach(holder, file))} onClose={() => setViewing(null)} />
+      })()}
 
       {shipping && (
         <Sheet title="Qual embalagem?" onClose={() => setShipping(null)}>
@@ -379,13 +413,14 @@ export default function Sales() {
             </div>
             </div>
             <div className="form-sec">
-            <div className="fields">
-              <label className="field">Data<input name="date" type="date" defaultValue={editing ? localDay(editing.sold_at) : today} max={today} /></label>
-              <label className="field">Quem ficou com o dinheiro
-                <select name="who" defaultValue={editing?.received_by ?? ''}><option value="">Eu</option>{people.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
-              </label>
-            </div>
+            <DatePick name="date" label="Data da venda" value={editing ? localDay(editing.sold_at) : today} max={today} />
+            <label className="field">Quem ficou com o dinheiro
+              <select name="who" defaultValue={editing?.received_by ?? ''}><option value="">Eu</option>{people.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>
+            </label>
             <label className="toggle"><input type="checkbox" name="paid" defaultChecked={editing?.paid} /> <span>Já pagou</span></label>
+            <label className="field">QR code do envio{editing?.qr ? ' (já tem um; escolha para trocar)' : ' (opcional)'}
+              <input type="file" accept="image/*" onChange={e => setQrFile(e.target.files?.[0] ?? null)} />
+            </label>
             </div>
             {est === null || !sheetSale ? <p className="hint">Sem gramas ou tempo {extras.length ? 'num dos produtos' : 'no produto'}: o lucro não dá para calcular.</p> : (() => {
               const total = lines.reduce((a, l) => a + l.quantity * l.unit_price, 0)

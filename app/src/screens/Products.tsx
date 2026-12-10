@@ -1,24 +1,29 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
-import { ArrowDownUp, ExternalLink, Heart, ImagePlus, Link2, Plus, Search, TriangleAlert } from 'lucide-react'
+import { ArrowDownUp, ExternalLink, Heart, Hourglass, ImagePlus, Link2, Plus, Search, Timer, TriangleAlert, Turtle, Zap } from 'lucide-react'
 import { isComplete, minPrice, missing, nameFromUrl, parseUses, rowPrice, unitCost } from '../cost'
-import { day, eur, num, save, thisMonth, useRows, type Filament, type Packaging, type Print, type Product, type Profile, type Sale, type Settings } from '../db'
+import { day, eur, hm, num, save, thisMonth, useRows, type Filament, type Idea, type Packaging, type Print, type Product, type Profile, type Sale, type Settings } from '../db'
 import { toast } from '../toast'
 import { supabase } from '../supabase'
 import ColorRows, { emptyRows } from '../ColorRows'
-import { pieceStock } from '../stats'
+import { byPrintTime, pieceStock, productColors, type TimeGroup } from '../stats'
 import { dropOld, fullUrl, shrink, storePic, type Pic } from '../photo'
 import { Empty, Sheet, Skeleton } from '../ui'
-import { tint } from './Filaments'
+import { colorOf, tint } from './Filaments'
+import Ideas from './Ideas'
 import type { CSSProperties } from 'react'
 
 const NO_FOLDER = 'Sem pasta'
+const NO_COLOR = 'Sem cor'
+const TIMES: Record<TimeGroup, [typeof Zap, string, string]> = {
+  rapido: [Zap, 'Rápidos', 'até 2h'], medio: [Timer, 'Médios', '2h a 4h'], demorado: [Turtle, 'Demorados', 'mais de 4h'], sem: [Hourglass, 'Sem tempo', ''],
+}
 // muda a galeria com os cartões a deslizar para o novo sítio (View Transitions); sem suporte ou com Reduzir movimento, muda logo
 const glide = (fn: () => void) =>
   'startViewTransition' in document && !matchMedia('(prefers-reduced-motion: reduce)').matches ? document.startViewTransition(() => flushSync(fn)) : fn()
 
-type Sort = 'nome' | 'vendidos' | 'margem' | 'prontas' | 'recentes'
-const SORTS: [Sort, string][] = [['nome', 'Nome'], ['vendidos', 'Mais vendidos'], ['margem', 'Maior margem'], ['prontas', 'Mais prontas'], ['recentes', 'Mais recentes']]
+type Sort = 'tempo' | 'marca' | 'nome' | 'vendidos' | 'margem' | 'prontas' | 'recentes'
+const SORTS: [Sort, string][] = [['tempo', 'Tempo'], ['marca', 'Marca'], ['nome', 'Nome'], ['vendidos', 'Mais vendidos'], ['margem', 'Maior margem'], ['prontas', 'Mais prontas'], ['recentes', 'Mais recentes']]
 
 type Filter = 'all' | 'fav' | 'ready' | 'missing'
 const FILTERS: [Filter, string][] = [['all', 'Todos'], ['fav', 'Favoritos'], ['ready', 'Com peças prontas'], ['missing', 'Faltam dados']]
@@ -47,12 +52,14 @@ export default function Products() {
   const [packagings] = useRows<Packaging>('packagings')
   const stock = pieceStock(prints, sales, products)
   const [editing, setEditing] = useState<Product | 'new' | null>(null)
+  const [ideas, reloadIdeas] = useRows<Idea>('ideas')
+  const [fromIdea, setFromIdea] = useState<Idea | null>(null) // ideia a transformar em produto
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
   const [favs, toggleFav] = useFavorites()
   // shortcut: a ordem fica só neste aparelho (localStorage), como os favoritos
-  const [sort, setSort] = useState<Sort>(() => (SORTS.some(([k]) => k === localStorage.getItem('mtslu:sort')) ? localStorage.getItem('mtslu:sort') as Sort : 'nome'))
-  const pickSort = (v: Sort) => { setSort(v); localStorage.setItem('mtslu:sort', v) }
+  const [sort, setSort] = useState<Sort>(() => (SORTS.some(([k]) => k === localStorage.getItem('mtslu:ordem')) ? localStorage.getItem('mtslu:ordem') as Sort : 'tempo'))
+  const pickSort = (v: Sort) => { setSort(v); localStorage.setItem('mtslu:ordem', v) }
   const s = settings[0]
   const costOf = (p: Product) => (s && isComplete(p) ? unitCost(p, rowPrice(p.uses, p.default_filament_id, filaments), s) : null)
   const marginOf = (p: Product) => { const c = costOf(p); return c && p.sale_price != null ? p.sale_price - c.total : null }
@@ -65,8 +72,16 @@ export default function Products() {
   const q = fold(query.trim())
   const matchQ = (p: Product) => !q || fold(p.name).includes(q) || fold(p.folder ?? '').includes(q)
   const matchF = (p: Product, f: Filter) => f === 'all' || (f === 'fav' && favs.has(p.id)) || (f === 'ready' && (stock.get(p.id) ?? 0) > 0) || (f === 'missing' && !isComplete(p))
-  const shown = (p: Product) => matchQ(p) && matchF(p, filter)
-  const countOf = (f: Filter) => products.filter(p => p.active && matchQ(p) && matchF(p, f)).length
+  // cada produto entra em todas as cores dos seus filamentos; sem nenhum, em "Sem cor"
+  const colorsOf = (p: Product) => { const c = productColors(p, filaments); return c.length ? c : [NO_COLOR] }
+  const colors = [...new Set(products.filter(p => p.active).flatMap(colorsOf))].sort((a, b) => Number(a === NO_COLOR) - Number(b === NO_COLOR) || a.localeCompare(b, 'pt'))
+  const [colorPick, setColor] = useState('') // '' = todas
+  const color = colors.includes(colorPick) ? colorPick : '' // a cor escolhida pode deixar de ter produtos
+  const matchC = (p: Product, c: string) => !c || colorsOf(p).includes(c)
+  const shown = (p: Product) => matchQ(p) && matchF(p, filter) && matchC(p, color)
+  const countOf = (f: Filter) => products.filter(p => p.active && matchQ(p) && matchF(p, f) && matchC(p, color)).length
+  const countColor = (c: string) => products.filter(p => p.active && matchQ(p) && matchF(p, filter) && matchC(p, c)).length
+  const dot = (c: string) => <i className="color-dot" style={{ background: colorOf(c) }} aria-hidden />
   // sem foto: cartão na cor do filamento habitual, com as iniciais
   const cover = (p: Product): CSSProperties => { const f = filaments.find(x => x.id === p.default_filament_id); return f ? tint(f.name) : { '--c': 'var(--raisin)', '--ink': 'var(--white)' } as CSSProperties }
   // vendas dos últimos 6 meses, para o gráfico da ficha
@@ -74,10 +89,12 @@ export default function Products() {
     const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 5 + k)
     return { label: d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', ''), n: sales.filter(x => x.product_id === id && new Date(x.sold_at).getMonth() === d.getMonth() && new Date(x.sold_at).getFullYear() === d.getFullYear()).reduce((t, x) => t + x.quantity, 0) }
   })
-  // por nome: favoritos primeiro; nas outras ordens manda o número escolhido
+  // por nome ou marca: favoritos primeiro; por tempo: o mais rápido primeiro; nas outras ordens manda o número escolhido
   const key = (p: Product) => (sort === 'vendidos' ? sold.get(p.id) ?? 0 : sort === 'margem' ? marginOf(p) ?? -Infinity : sort === 'prontas' ? stock.get(p.id) ?? 0 : p.id)
   const order = (a: Product, b: Product) =>
-    sort === 'nome' ? Number(favs.has(b.id)) - Number(favs.has(a.id)) || a.name.localeCompare(b.name, 'pt') : key(b) - key(a) || a.name.localeCompare(b.name, 'pt')
+    sort === 'nome' || sort === 'marca' ? Number(favs.has(b.id)) - Number(favs.has(a.id)) || a.name.localeCompare(b.name, 'pt')
+      : sort === 'tempo' ? (a.print_minutes || Infinity) - (b.print_minutes || Infinity) || a.name.localeCompare(b.name, 'pt')
+        : key(b) - key(a) || a.name.localeCompare(b.name, 'pt')
   const best = (f: (p: Product) => number | null) => products.filter(p => p.active).reduce<[Product, number] | null>((top, p) => { const v = f(p); return v != null && v > 0 && (!top || v > top[1]) ? [p, v] : top }, null)
   const topSold = best(p => soldMonth.get(p.id) ?? 0), topMargin = best(marginOf)
   const active = products.filter(p => p.active && shown(p)).sort(order)
@@ -91,15 +108,17 @@ export default function Products() {
   const tile = (p: Product, i: number) => {
     const lack = missing(p)
     const fav = favs.has(p.id)
+    const tones = productColors(p, filaments)
     return (
       <div key={p.id} className="g-tile" style={{ '--i': i, viewTransitionName: `p-${p.id}`, ...(p.photo ? {} : cover(p)) } as CSSProperties}>
         <button className="g-open" onClick={() => setEditing(p)}>
           <span className={`g-photo ${p.photo ? '' : 'cover'}`}>
             {p.photo ? <img src={p.photo} alt="" loading="lazy" /> : <b aria-hidden>{initials(p.name)}</b>}
+            {!!p.print_minutes && <span className="g-min"><Timer size={12} strokeWidth={2.4} aria-hidden /> <span className="sr-only">Tempo de impressão: </span>{hm(p.print_minutes)}</span>}
             {lack.length > 0 && <span className="g-warn" title={`Faltam dados: ${lack.join(', ')}`}><TriangleAlert size={13} strokeWidth={2.4} aria-hidden /></span>}
           </span>
           <span className="g-name" title={p.name}>{p.name}{lack.length > 0 && <span className="sr-only">. Faltam dados: {lack.join(', ')}</span>}</span>
-          <small className="g-meta">{p.sale_price != null ? `${eur(p.sale_price)} · ` : ''}{stock.get(p.id) ?? 0} prontas</small>
+          <small className="g-meta">{tones.length > 0 && <span className="g-dots" role="img" aria-label={`Cores: ${tones.join(', ')}`}>{tones.map(c => <span key={c} title={c}>{dot(c)}</span>)}</span>}{p.sale_price != null ? `${eur(p.sale_price)} · ` : ''}{stock.get(p.id) ?? 0} prontas</small>
         </button>
         <button className={`g-fav ${fav ? 'on' : ''}`} onClick={() => toggleFav(p.id)} aria-pressed={fav} aria-label={`Favorito: ${p.name}`}>
           <Heart size={16} strokeWidth={2.2} fill={fav ? 'currentColor' : 'none'} aria-hidden />
@@ -126,6 +145,15 @@ export default function Products() {
               <button key={id} type="button" role="radio" aria-checked={filter === id} className={`chip ${filter === id ? 'on' : ''}`} onClick={() => glide(() => setFilter(id))}>{label} <span className="chip-n">{countOf(id)}</span></button>
             ))}
           </div>
+          {colors.some(c => c !== NO_COLOR) && (
+            <div className="chips g-colors" role="radiogroup" aria-label="Cor">
+              {['', ...colors].map(c => (
+                <button key={c} type="button" role="radio" aria-checked={color === c} className={`chip ${color === c ? 'on' : ''}`} onClick={() => glide(() => setColor(c))}>
+                  {c && c !== NO_COLOR && dot(c)}{c || 'Todas'} <span className="chip-n">{countColor(c)}</span>
+                </button>
+              ))}
+            </div>
+          )}
           <label className="g-sort">
             <ArrowDownUp size={15} aria-hidden /> Ordenar
             <select value={sort} onChange={e => { const v = e.target.value as Sort; glide(() => pickSort(v)) }} aria-label="Ordenar produtos">
@@ -134,11 +162,12 @@ export default function Products() {
           </label>
         </div>
       )}
+      <Ideas ideas={ideas} reload={reloadIdeas} onCreate={setFromIdea} />
       {!loaded ? <Skeleton /> : !products.length ? (
         <Empty>Ainda sem produtos. Toque em <strong>+</strong>, cole o link do MakerWorld e adicione uma foto. O resto você preenche depois.</Empty>
       ) : (
         <>
-          {!q && filter === 'all' && (topSold || topMargin) && (
+          {!q && filter === 'all' && !color && (topSold || topMargin) && (
             <section className="group-wrap">
               <h2 className="group-title">Destaques</h2>
               <div className="spots">
@@ -148,7 +177,14 @@ export default function Products() {
             </section>
           )}
           {!active.length && !archived.length && <Empty>Nada encontrado{query ? ` para “${query}”` : ''}.</Empty>}
-          {[...byFolder].sort(([a], [b]) => (a === NO_FOLDER ? 1 : b === NO_FOLDER ? -1 : a.localeCompare(b, 'pt'))).map(([f, list]) => (
+          {sort === 'tempo' ? byPrintTime(active).map(([g, list]) => {
+            const [Icon, title, range] = TIMES[g]
+            return (
+              <section key={g} className="group-wrap"><h2 className="group-title g-time"><Icon size={19} aria-hidden /> {title}{range && <span> · {range}</span>} <small className="group-n">{list.length}</small></h2>{gallery(list)}</section>
+            )
+          }) : sort === 'nome' ? active.length > 0 && (
+            <section className="group-wrap"><h2 className="group-title">À venda <small className="group-n">{active.length}</small></h2>{gallery(active)}</section>
+          ) : [...byFolder].sort(([a], [b]) => (a === NO_FOLDER ? 1 : b === NO_FOLDER ? -1 : a.localeCompare(b, 'pt'))).map(([f, list]) => (
             <section key={f} className="group-wrap"><h2 className="group-title">{byFolder.size > 1 || f !== NO_FOLDER ? f : 'À venda'} <small className="group-n">{list.length}</small></h2>{gallery(list)}</section>
           ))}
           {incomplete > 0 && <p className="footnote"><TriangleAlert size={13} aria-hidden /> {incomplete === 1 ? '1 produto ainda não tem' : `${incomplete} produtos ainda não têm`} gramas, tempo ou preço: fica fora dos custos e das margens até completar.</p>}
@@ -156,6 +192,11 @@ export default function Products() {
         </>
       )}
       {editing === 'new' && <NewProduct folders={folders} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />}
+      {fromIdea && <NewProduct idea={fromIdea} folders={folders} onClose={() => setFromIdea(null)} onSaved={async () => {
+        setFromIdea(null); reload()
+        // o produto já está gravado: a ideia sai da lista
+        if (await save(supabase.from('ideas').delete().eq('id', fromIdea.id))) reloadIdeas()
+      }} />}
       {editing && editing !== 'new' && (
         <ProductSheet product={editing} coverStyle={cover(editing)} months={months(editing.id)} cost={costOf(editing)} sold={sold.get(editing.id) ?? 0} last={lastSale.get(editing.id)} filaments={filaments} packagings={packagings} people={people} folders={folders} s={s} ready={stock.get(editing.id) ?? 0} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); reload() }} />
       )}
@@ -205,13 +246,13 @@ function PhotoField({ pic, setPic }: { pic: Pic; setPic: (p: Pic) => void }) {
 
 const FolderField = ({ folders, value }: { folders: string[]; value?: string | null }) => (
   <>
-    <label className="field">Pasta<input name="folder" list="folders" defaultValue={value ?? ''} placeholder="Ex.: Pokémon, Casa, Chaveiros" /></label>
+    <label className="field">Marca / pasta<input name="folder" list="folders" defaultValue={value ?? ''} placeholder="Ex.: Pokémon, Casa, Chaveiros" /></label>
     <datalist id="folders">{folders.map(f => <option key={f} value={f} />)}</datalist>
   </>
 )
 
 /** Criar é rápido: link, foto, nome e pasta. Gramas, tempo e preço vêm depois, ao abrir o produto. */
-function NewProduct({ folders, onClose, onSaved }: { folders: string[]; onClose: () => void; onSaved: () => void }) {
+function NewProduct({ idea, folders, onClose, onSaved }: { idea?: Idea; folders: string[]; onClose: () => void; onSaved: () => void }) {
   const [pic, setPic] = useState<Pic>({ photo: null, photo_full: null })
   const nameRef = useRef<HTMLInputElement>(null)
   async function submit(e: FormEvent<HTMLFormElement>) {
@@ -233,11 +274,11 @@ function NewProduct({ folders, onClose, onSaved }: { folders: string[]; onClose:
           <div className="np-fields">
             <label className="field">Link MakerWorld
               <span className="with-icon"><Link2 size={18} aria-hidden />
-                <input name="url" type="url" inputMode="url" placeholder="https://makerworld.com/…" autoFocus
+                <input name="url" type="url" inputMode="url" placeholder="https://makerworld.com/…" autoFocus={!idea} defaultValue={idea?.url}
                   onChange={e => { const n = nameFromUrl(e.target.value); if (n && nameRef.current && !nameRef.current.dataset.typed) nameRef.current.value = n }} />
               </span>
             </label>
-            <label className="field">Nome<input name="name" ref={nameRef} onInput={e => { e.currentTarget.dataset.typed = '1' }} placeholder="Vem do link" /></label>
+            <label className="field">Nome<input name="name" ref={nameRef} defaultValue={idea?.name} data-typed={idea ? '1' : undefined} onInput={e => { e.currentTarget.dataset.typed = '1' }} placeholder="Vem do link" /></label>
             <FolderField folders={folders} />
           </div>
         </div>

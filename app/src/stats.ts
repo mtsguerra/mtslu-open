@@ -245,11 +245,25 @@ export function filamentNeeded(products: { id: number; grams: number | null; def
 /** Data local AAAA-MM-DD (chave dos dias do calendário). */
 export const dayKeyOf = (d: Date | string) => new Date(d).toLocaleDateString('en-CA')
 
-/** Soma n dias úteis (segunda a sexta; feriados não contam como exceção). */
+/** Feriados nacionais obrigatórios de Portugal (sem Carnaval nem municipais). */
+export function isHoliday(d: Date) {
+  const y = d.getFullYear()
+  // domingo de Páscoa (algoritmo gregoriano anónimo)
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7
+  const n = h + l - 7 * Math.floor((a + 11 * h + 22 * l) / 451) + 114
+  const easter = (days: number) => new Date(y, Math.floor(n / 31) - 1, (n % 31) + 1 + days)
+  const same = (x: Date) => x.getMonth() === d.getMonth() && x.getDate() === d.getDate()
+  return ['1-1', '4-25', '5-1', '6-10', '8-15', '10-5', '11-1', '12-1', '12-8', '12-25'].includes(`${d.getMonth() + 1}-${d.getDate()}`)
+    || [-2, 0, 60].some(k => same(easter(k))) // Sexta-feira Santa, Páscoa, Corpo de Deus
+}
+
+/** Soma n dias úteis (segunda a sexta, sem feriados). */
 export function addBusinessDays(from: Date | string, n: number) {
   const d = new Date(from)
   d.setHours(12, 0, 0, 0)
-  while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6 !== 0) n-- }
+  while (n > 0) { d.setDate(d.getDate() + 1); if (d.getDay() % 6 !== 0 && !isHoliday(d)) n-- }
   return d
 }
 
@@ -272,4 +286,95 @@ export function calendarEvents<T extends CalSale>(sales: T[], now = new Date()) 
     if (x.shipped_at && !x.paid) add(x.shipped_at, 'receber', x)
   }
   return m
+}
+
+/** Consumo de filamento nas últimas 8 semanas (impressões falhadas também gastam).
+ *  `rate` = gramas por semana de cada rolo; fica vazio com menos de 2 semanas de histórico, porque a previsão seria um palpite.
+ *  `weeks` = total por semana, da mais antiga para a atual (para o gráfico). Duração de um rolo: (há − encomendas) / rate. */
+export function filamentUse(prints: { grams: number; filament_id: number | null; uses?: Use[]; printed_at: string }[], now = new Date()) {
+  const DAY = 864e5
+  const from = +now - 56 * DAY
+  const recent = prints.filter(p => +new Date(p.printed_at) > from)
+  const days = Math.min(56, (+now - Math.min(+now, ...prints.map(p => +new Date(p.printed_at)))) / DAY)
+  const rate = new Map(days < 14 ? [] : gramsBySpool(recent).map(([f, g]) => [f, g / (days / 7)] as const))
+  const weeks = Array.from({ length: 8 }, (_, i) => {
+    const start = startOf(now, 'week')
+    start.setDate(start.getDate() - 7 * (7 - i))
+    const end = step(start, 'week')
+    const grams = prints.filter(p => { const t = new Date(p.printed_at); return t >= start && t < end }).reduce((a, p) => a + p.grams, 0)
+    return { start, grams }
+  })
+  return { rate, weeks }
+}
+
+export type Offer = { store: string; product: string; material: string; colors: string[] | null; kg: number; price: number; confirmed: boolean; url: string }
+/** Ofertas de um material numa cor ('' = todas), da mais barata por kg. Oferta sem lista de cores entra em qualquer cor. */
+export const offersFor = (offers: Offer[], material: string, color: string) =>
+  offers.filter(o => o.material === material && (!color || !o.colors || o.colors.includes(color))).toSorted((a, b) => a.price / a.kg - b.price / b.kg)
+
+/** Gasto de cada um dos últimos n meses (do mais antigo ao atual) e a maior despesa de cada um. */
+export function monthlySpend<E extends { amount: number; spent_at: string }>(expenses: E[], now = new Date(), n = 6) {
+  return Array.from({ length: n }, (_, i) => {
+    const start = new Date(now.getFullYear(), now.getMonth() - (n - 1 - i), 1), end = new Date(start.getFullYear(), start.getMonth() + 1, 1)
+    const items = expenses.filter(e => { const d = new Date(e.spent_at); return d >= start && d < end })
+    return { start, total: sum(items.map(e => e.amount)), biggest: items.toSorted((a, b) => b.amount - a.amount).at(0) }
+  })
+}
+
+/** Gasto médio por peça vendida, sem contar o equipamento; null sem vendas. */
+export function spendPerPiece(expenses: { category: string; amount: number }[], sales: { quantity: number }[]) {
+  const pieces = sum(sales.map(s => s.quantity))
+  return pieces ? sum(expenses.filter(e => e.category !== 'equipamento').map(e => e.amount)) / pieces : null
+}
+
+/** Cores de um produto, pelos nomes dos filamentos que usa ("PLA Basic Azul" → "Azul"). Multicor dá várias; sem filamento, nenhuma. */
+export function productColors(p: { uses?: Use[]; default_filament_id: number | null }, filaments: { id: number; name: string }[]) {
+  const ids = p.uses?.length ? p.uses.map(u => u.f) : [p.default_filament_id]
+  const names = ids.flatMap(id => filaments.filter(f => f.id === id).map(f => f.name.replace(/^\w+ Basic /, '')))
+  return [...new Set(names)]
+}
+
+export type TimeGroup = 'rapido' | 'medio' | 'demorado' | 'sem'
+const timeGroup = (min: number | null): TimeGroup => (!min ? 'sem' : min <= 120 ? 'rapido' : min <= 240 ? 'medio' : 'demorado')
+
+/** Produtos por tempo de impressão (até 2h, 2h a 4h, mais de 4h, sem tempo), do mais rápido ao mais lento. Grupos vazios não vêm. */
+export function byPrintTime<P extends { name: string; print_minutes: number | null }>(products: P[]) {
+  const sorted = products.toSorted((a, b) => (a.print_minutes ?? 0) - (b.print_minutes ?? 0) || a.name.localeCompare(b.name, 'pt'))
+  return (['rapido', 'medio', 'demorado', 'sem'] as const)
+    .map(g => [g, sorted.filter(p => timeGroup(p.print_minutes) === g)] as const)
+    .filter(([, list]) => list.length > 0)
+}
+
+/** Ofertas para levar `kg` quilos, só em pacotes inteiros, da mais barata no total (empate: a que traz mais filamento). */
+export function rankOffers(offers: Offer[], kg: number) {
+  return offers.map(offer => {
+    const packs = Math.ceil(kg / offer.kg - 1e-9)
+    return { offer, packs, kg: packs * offer.kg, total: Math.round(packs * offer.price * 100) / 100 }
+  }).toSorted((a, b) => a.total - b.total || b.kg - a.kg)
+}
+
+/** Nome da cor de um rolo, como se mostra nos filtros: "PLA Basic Azul" → "Azul". */
+export const spoolColor = (name: string, material: string) => name.replace(`${material} Basic`, '').trim()
+
+/** €/kg médio dos rolos da estante desse material e cor ('' = todas as cores); null sem rolos com preço. */
+export function shelfPrice(filaments: { name: string; material: string; eur_per_kg: number }[], material: string, color: string) {
+  const mine = filaments.filter(f => f.material === material && f.eur_per_kg > 0 && (!color || spoolColor(f.name, material) === color))
+  return mine.length ? sum(mine.map(f => f.eur_per_kg)) / mine.length : null
+}
+
+/** Vendas por enviar cujo prazo é hoje ou nos próximos 3 dias (de calendário), da mais urgente para a menos.
+ *  `days` = dias que faltam (0 = é hoje). Atrasadas ficam de fora: já têm o seu aviso. */
+export function shipSoon<S extends { channel: string; sold_at: string; shipped_at?: string | null }>(sales: S[], now = new Date()) {
+  const noon = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12)
+  return sales.flatMap(sale => {
+    const by = !sale.shipped_at && shipBy(sale)
+    const days = by ? Math.round((+noon(by) - +noon(now)) / 864e5) : -1
+    return days >= 0 && days <= 3 ? [{ sale, days }] : []
+  }).sort((a, b) => a.days - b.days)
+}
+
+/** Vendas cujo QR já pode ser apagado: concluídas há mais de 1 dia. Num lote, só quando todas o estiverem. */
+export function expiredQr<S extends { qr?: string | null; done_at?: string | null; lot?: string | null }>(sales: S[], now = new Date()) {
+  const old = (x: S) => !!x.done_at && +now - +new Date(x.done_at) > 864e5
+  return sales.filter(x => x.qr && old(x) && (!x.lot || sales.every(y => y.lot !== x.lot || old(y))))
 }

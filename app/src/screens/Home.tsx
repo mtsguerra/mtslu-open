@@ -2,10 +2,11 @@ import { CircleAlert, Clock, Coins, Euro, Package, PackageCheck, Spool as SpoolI
 import { Spool, colorOf, tint } from './Filaments'
 import { printCost, rowPrice } from '../cost'
 import { day, eur, grams, monthName, thisMonth, useRows, type Filament, type Print, type Product, type Sale, type Expense, type Profile, type Settings } from '../db'
-import { pieceStock, settle } from '../stats'
+import { pieceStock, settle, shipSoon } from '../stats'
 import type { CSSProperties } from 'react'
 import { Skeleton } from '../ui'
 import Calendar from './Calendar'
+import ShipWarnings from '../ShipWarnings'
 
 export default function Home({ go }: { go: (tab: string) => void }) {
   const [prints, , loaded] = useRows<Print>('prints')
@@ -24,6 +25,7 @@ export default function Home({ go }: { go: (tab: string) => void }) {
   const pieces = mp.filter(p => p.success).reduce((n, p) => n + p.quantity, 0)
   const ms = sales.filter(x => thisMonth(x.sold_at))
   const unpaid = sales.filter(x => !x.paid)
+  const urgent = shipSoon(sales).length
   const lowAt = s?.low_stock_g ?? 200
   const low = filaments.filter(f => f.stock_g < lowAt)
   // peças boas por dia do mês, para as barrinhas do mosaico
@@ -39,9 +41,10 @@ export default function Home({ go }: { go: (tab: string) => void }) {
         <h1>{monthName()}</h1>
       </header>
 
-      {(low.length > 0 || unpaid.length > 0) && (
+      {(urgent > 0 || low.length > 0 || unpaid.length > 0) && (
         <section className="group-wrap">
-          <h2 className="group-title">Atenção <span className="count">{low.length + unpaid.length}</span></h2>
+          <h2 className="group-title">Atenção <span className="count">{urgent + low.length + unpaid.length}</span></h2>
+          <ShipWarnings sales={sales} products={products} people={people} onSell={() => go('vendas')} />
           <div className="alerts">
             {low.map((f, i) => (
               <button key={f.id} className="alert spool-alert" style={{ ...tint(f.name), ...tile(i) }} onClick={() => go('filamentos')}>
@@ -117,7 +120,7 @@ type Row = ReturnType<typeof settle>[number]
 const initials = (n: string) => n.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase()
 
 /** Os sócios lado a lado; com dois, uma seta diz quem deve a quem. */
-function Settle({ rows }: { rows: Row[] }) {
+export function Settle({ rows }: { rows: Row[] }) {
   const from = rows.find(r => r.balance > 0.005)
   const to = rows.find(r => r.balance < -0.005)
   const pair = rows.length === 2 && from && to ? [from, to] : rows

@@ -2,9 +2,10 @@ import { useState, type CSSProperties } from 'react'
 import { ChevronLeft, Download } from 'lucide-react'
 import { printCost, rowPrice } from '../cost'
 import { day, eur, grams, hm, useRows, type Expense, type Filament, type Print, type Product, type Profile, type Sale, type Settings } from '../db'
-import { avgDaysToDone, byCategory, byWeekday, PHASES, phaseOf, pieceCost, profitSplit, gramsBySpool, net, paidBy, PERIODS, productMargins, salesBy, series, since, toCsv, totals, unitFor, UNITS, within, type Period, type Unit } from '../stats'
+import { avgDaysToDone, byCategory, byWeekday, PHASES, phaseOf, gramsBySpool, net, paidBy, PERIODS, productMargins, salesBy, series, since, toCsv, totals, unitFor, UNITS, within, type Period, type Unit } from '../stats'
 import Chart from '../Chart'
 import Payback from '../Payback'
+import ProfitCard from '../ProfitCard'
 import { Group, Skeleton } from '../ui'
 import { colorOf } from './Filaments'
 
@@ -159,8 +160,6 @@ export default function Analysis({ back }: { back: () => void }) {
   const dateNum = (iso: string) => new Date(iso).getTime()
   const margins = s ? productMargins(ps, products, filaments, s) : []
   const unit = unitPick ?? unitFor(period)
-  const prodById = new Map(products.map(p => [p.id, p]))
-  const split = profitSplit(ps, id => { const p = prodById.get(id); return p && s ? pieceCost(p, filaments, s) : null })
   const avgDays = avgDaysToDone(ps)
   const periodLabel = PERIODS.find(([id]) => id === period)?.[1] ?? ''
   const spool = new Map(filaments.map(f => [f.id, f.name]))
@@ -197,7 +196,7 @@ export default function Analysis({ back }: { back: () => void }) {
             <div className="an-col">
               <section className="an-result" id="an-resumo" aria-label="Resultado do período">
                 <p className={`an-big ${t.profit < 0 ? 'bad' : ''}`}>{eur(t.profit)}</p>
-                <p className="an-caption">Lucro em caixa · {periodLabel.toLowerCase()}</p>
+                <p className="an-caption">Lucro em caixa · {periodLabel.toLowerCase()} · {eur(t.profit / 2)} para cada sócio</p>
                 {pp.length > 0 && (
                   <p className={`an-caption ${failed.length ? 'bad' : ''}`}>
                     {failed.length
@@ -207,21 +206,10 @@ export default function Analysis({ back }: { back: () => void }) {
                 )}
               </section>
 
-              <dl className="stat-grid">
-                <div><dt>Recebido</dt><dd>{eur(t.received)}</dd></div>
-                <div><dt>Gastos</dt><dd>{eur(t.spent)}</dd></div>
-                <div><dt>A receber</dt><dd>{eur(t.pending)}</dd></div>
-                <div><dt>Cada sócio</dt><dd className={t.profit < 0 ? 'bad' : ''}>{eur(t.profit / 2)}</dd></div>
-              </dl>
+              <ProfitCard sales={sales} expenses={expenses} period={period} />
 
               {ps.length > 0 && (
                 <Group title="Fases das vendas">
-                  <dl className="stat-grid">
-                    <div><dt>Lucro atual</dt><dd className={split.current < 0 ? 'bad' : ''}>{eur(split.current)}</dd></div>
-                    <div><dt>Lucro estimado</dt><dd className={split.estimated < 0 ? 'bad' : ''}>{eur(split.estimated)}</dd></div>
-                    <div><dt>Lucro por concluir</dt><dd>{eur(split.estimated - split.current)}</dd></div>
-                    <div><dt>Tempo até concluir</dt><dd>{avgDays === null ? '—' : `${avgDays.toFixed(1).replace('.', ',')} dias`}</dd></div>
-                  </dl>
                   {PHASES.map(([ph, label]) => {
                     const rows = ps.filter(x => phaseOf(x) === ph)
                     return (
@@ -231,6 +219,10 @@ export default function Analysis({ back }: { back: () => void }) {
                       </div>
                     )
                   })}
+                  <div className="cell">
+                    <span className="cell-label">Tempo até concluir</span>
+                    <span className="cell-value">{avgDays === null ? '—' : `${avgDays.toFixed(1).replace('.', ',')} dias`}</span>
+                  </div>
                 </Group>
               )}
 
@@ -321,7 +313,7 @@ export default function Analysis({ back }: { back: () => void }) {
 
           {pe.length > 0 && (
             <Group title="Gastos por categoria" id="an-gastos">
-              <Bars rows={byCategory(pe).map(([c, v]) => ({ label: catLabel(c), value: v }))} />
+              <Bars rows={byCategory(pe).map(([c, v]) => ({ label: catLabel(c), value: v, color: c === 'filamento' ? 'var(--k-venda)' : undefined }))} />
             </Group>
           )}
 

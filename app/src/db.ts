@@ -20,9 +20,11 @@ export type Print = {
 }
 export type Sale = {
   id: number; product_id: number; quantity: number; unit_price: number; fees: number
-  customer: string | null; paid: boolean; sold_at: string; channel: string; received_by: string; packaging_id: number | null; prepared_at: string | null; shipped_at?: string | null; done_at?: string | null; lot?: string | null
+  customer: string | null; paid: boolean; sold_at: string; channel: string; received_by: string; packaging_id: number | null; prepared_at: string | null; shipped_at?: string | null; done_at?: string | null; lot?: string | null; qr?: string | null
 }
 export type Packaging = { id: number; name: string; eur_each: number; stock: number }
+export type Idea = { id: number; name: string; url: string; created_by: string; created_at: string }
+export type Note = { id: number; body: string; due: string | null; done: boolean; created_by: string; created_at: string }
 export type Expense = { id: number; category: string; description: string | null; amount: number; spent_at: string; paid_by: string }
 
 let channels = 0

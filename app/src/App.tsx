@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import type { Session } from '@supabase/supabase-js'
-import { CalendarDays, ChartColumn, Disc3, Euro, House, Package, Plus, Printer, Receipt, Settings } from 'lucide-react'
+import { CalendarDays, NotebookPen, ChartColumn, Disc3, Euro, House, Package, Plus, Printer, Receipt, Settings } from 'lucide-react'
 import { REMEMBER, supabase } from './supabase'
 import { Toaster } from './toast'
 import StaggeredMenu from './StaggeredMenu'
@@ -13,6 +13,11 @@ import Expenses from './screens/Expenses'
 import Config from './screens/Config'
 import Analysis from './screens/Analysis'
 import Calendar from './screens/Calendar'
+import Notes from './Notes'
+import { Sheet } from './ui'
+import { useRows, type Sale } from './db'
+import { dropOld } from './photo'
+import { expiredQr } from './stats'
 import './dock.css'
 
 function Login() {
@@ -68,6 +73,12 @@ function Shell() {
   }
   const home = () => go('inicio')
   const [menu, setMenu] = useState<'right' | 'bottom' | null>(null)
+  const [notes, setNotes] = useState(false) // painel de notas e lembretes, em qualquer ecrã
+  // Apaga os QR de envio já sem uso. shortcut: corre quando alguém abre a app, não há tarefa agendada no servidor.
+  const [sales] = useRows<Sale>('sales')
+  useEffect(() => {
+    for (const x of expiredQr(sales)) supabase.from('sales').update({ qr: null }).eq('id', x.id).then(({ error }) => { if (!error) dropOld(x.qr!, null) })
+  }, [sales])
   return (
     <>
       <StaggeredMenu items={MENU} current={tab} onSelect={go} open={menu} onOpen={setMenu} />
@@ -82,11 +93,13 @@ function Shell() {
           )
         })}
       </nav>
+      <button className="notes-fab icon-btn" onClick={() => setNotes(true)} aria-label="Notas e lembretes"><NotebookPen size={20} /></button>
+      {notes && <Sheet side title="Notas e lembretes" onClose={() => setNotes(false)}><Notes /></Sheet>}
       <main key={tab}>
         {tab === 'produtos' ? <Products />
           : tab === 'imprimir' ? <Prints />
           : tab === 'vendas' ? <Sales />
-          : tab === 'calendario' ? <><header className="top"><h1>Calendário</h1></header><Calendar /></>
+          : tab === 'calendario' ? <><header className="top"><h1>Calendário</h1></header><Calendar onSell={() => go('vendas')} /></>
           : tab === 'filamentos' ? <Filaments />
           : tab === 'gastos' ? <Expenses back={home} />
           : tab === 'analise' ? <Analysis back={home} />

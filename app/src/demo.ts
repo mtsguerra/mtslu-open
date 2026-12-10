@@ -27,6 +27,8 @@ const db: Record<string, Row[]> = {
     { id: 1, product_id: 1, quantity: 1, unit_price: 14, fees: 0, customer: 'Ana', channel: 'Vinted', paid: true, sold_at: d(5), received_by: 'a', prepared_at: d(5), shipped_at: d(4), done_at: d(2) },
     { id: 2, product_id: 3, quantity: 4, unit_price: 4, fees: 1.5, customer: 'Rui', channel: 'Feira', paid: false, sold_at: d(1), received_by: 'b', prepared_at: null },
   ],
+  ideas: [{ id: 1, name: 'Suporte de fones', url: 'https://makerworld.com/en/models/1', created_by: 'a', created_at: d(1) }],
+  notes: [{ id: 1, body: 'Comprar mais envelopes', due: new Date().toLocaleDateString('en-CA'), done: false, created_by: 'a', created_at: d(1) }],
   expenses: [
     { id: 1, category: 'equipamento', description: 'A1 Combo (metade)', amount: 200, spent_at: d(20), paid_by: 'a' },
     { id: 4, category: 'equipamento', description: 'A1 Combo (metade)', amount: 200, spent_at: d(20), paid_by: 'b' },
@@ -40,10 +42,11 @@ function query(table: string) {
   const run = () => {
     const rows = (db[table] ??= [])
     if (op === 'select') return { data: [...rows].sort((a, b) => (a.id < b.id ? 1 : -1)), error: null }
+    let added: Row | null = null // a última inserida, para o .select().single()
     if (op === 'insert') for (const one of [payload].flat()) {
       const id = Math.max(0, ...rows.map(r => Number(r.id))) + 1
       const row: Row = { channel: 'Vinted', received_by: 'a', paid: false, prepared_at: null, fees: 0, active: true, success: true, printed_at: new Date().toISOString(), sold_at: new Date().toISOString(), spent_at: new Date().toISOString(), ...one, id }
-      rows.push(row)
+      rows.push(added = row)
       if (table === 'prints') {
         const uses = (row.uses as { f: number; g: number }[] | undefined)?.length ? row.uses as { f: number; g: number }[] : [{ f: row.filament_id, g: row.grams }]
         for (const u of uses) { const f = db.filaments.find(x => x.id === u.f); if (f) f.stock_g = Number(f.stock_g) - Number(u.g) }
@@ -51,7 +54,7 @@ function query(table: string) {
       const pk = table === 'sales' && db.packagings.find(x => x.id === row.packaging_id)
       if (pk) pk.stock = Number(pk.stock) - 1 // como o trigger da 021: uma embalagem por venda
     }
-    if (op === 'insert') return { data: null, error: null }
+    if (op === 'insert') return { data: added, error: null }
     const hit = rows.filter(r => match && r[match[0]] === match[1])
     const set = payload as Row // update recebe sempre um objeto
     if (op === 'update') hit.forEach(r => {
@@ -67,7 +70,7 @@ function query(table: string) {
     return { data: null, error: null }
   }
   const q = {
-    select: () => q, order: () => q,
+    select: () => q, order: () => q, single: () => q,
     insert: (r: Row | Row[]) => ((op = 'insert'), (payload = r), q),
     update: (r: Row) => ((op = 'update'), (payload = r), q),
     delete: () => ((op = 'delete'), q),
@@ -78,14 +81,16 @@ function query(table: string) {
 }
 
 const session = { user: { id: 'a' } }
+const files = new Map<string, string>()
 export const demoClient = () => ({
   from: query,
   channel: () => { const c = { on: () => c, subscribe: () => c }; return c },
   removeChannel: () => {},
+  // as imagens ficam só na memória, para se poderem ver na demo
   storage: { from: () => ({
-    upload: () => Promise.resolve({ error: null }),
+    upload: (path: string, blob: Blob) => { files.set(path, URL.createObjectURL(blob)); return Promise.resolve({ error: null }) },
     remove: () => Promise.resolve({ error: null }),
-    createSignedUrl: () => Promise.resolve({ data: null, error: null }),
+    createSignedUrl: (path: string) => Promise.resolve({ data: files.has(path) ? { signedUrl: files.get(path)! } : null, error: null }),
   }) },
   rpc: (fn: string, a: { p_filament: number; p_grams: number; p_packaging: number; p_units: number }) => {
     const f = fn === 'buy_packaging' ? db.packagings.find(x => x.id === a.p_packaging) : db.filaments.find(x => x.id === a.p_filament)

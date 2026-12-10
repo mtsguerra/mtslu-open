@@ -1,12 +1,13 @@
-import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
+import { cloneElement, useEffect, useRef, useState, type CSSProperties, type ReactElement, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { Minus, Plus, X } from 'lucide-react'
 
 // Último toque/clique: no computador a folha cresce a partir daí (ex.: do botão "Novo produto").
 let tap = { x: 0, y: 0, t: 0 }
 if (typeof window !== 'undefined') addEventListener('pointerdown', e => { tap = { x: e.clientX, y: e.clientY, t: Date.now() } }, { capture: true, passive: true })
 
-/** Folha que sobe do fundo (dialog nativo: foco preso, Esc fecha, fundo escurece). No computador abre no meio, a partir do clique. */
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+/** Folha que sobe do fundo (dialog nativo: foco preso, Esc fecha, fundo escurece). No computador abre no meio, a partir do clique;
+ *  com `side`, é um painel que desliza da direita. */
+export function Sheet({ title, onClose, children, side }: { title: string; onClose: () => void; children: ReactNode; side?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -39,7 +40,7 @@ export function Sheet({ title, onClose, children }: { title: string; onClose: ()
   return (
     <dialog
       ref={ref}
-      className={`sheet ${leaving ? 'leaving' : ''}`}
+      className={`sheet ${side ? 'side' : ''} ${leaving ? 'leaving' : ''}`}
       style={style}
       aria-label={title}
       onCancel={e => { e.preventDefault(); close() }}
@@ -173,5 +174,29 @@ export function Stepper({ value, onChange, placeholder, label, name, min = 0 }: 
       </span>
       <button {...btn(1)} className="icon-btn" aria-label={`Mais ${label}`}><Plus size={16} /></button>
     </span>
+  )
+}
+
+const STEP = 5
+/** Lista aos bocados: 5 linhas, "Ver mais" junta outras 5, "Ver tudo" mostra o resto. Para voltar a 5, mudar a `key`.
+ *  As linhas `pinned` aparecem sempre, mesmo para lá das primeiras. */
+export function More<T>({ items, pinned, children }: { items: T[]; pinned?: (item: T) => boolean; children: (item: T) => ReactElement<{ className?: string; style?: CSSProperties }> }) {
+  const [shown, setShown] = useState(STEP)
+  const visible = items.filter((x, i) => i < shown || pinned?.(x))
+  const rest = items.length - visible.length
+  return (
+    <>
+      {visible.map((x, i) => {
+        const row = children(x)
+        // as linhas que chegam depois das primeiras entram em cascata
+        return cloneElement(row, { className: `${row.props.className ?? ''} ${i < STEP ? '' : 'more-in'}`, style: { ...row.props.style, '--j': Math.max(0, i - (shown - STEP)) } as CSSProperties })
+      })}
+      {rest > 0 && (
+        <div className="more">
+          <button type="button" className="pill quiet" onClick={() => setShown(shown + STEP)}>Ver mais ({Math.min(STEP, rest)})</button>
+          <button type="button" className="pill quiet" onClick={() => setShown(items.length)}>Ver tudo ({items.length})</button>
+        </div>
+      )}
+    </>
   )
 }

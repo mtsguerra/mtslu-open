@@ -4,6 +4,10 @@ import { eur, num, removeWithUndo, save, useRows, type Expense, type Profile, ty
 import { toast } from '../toast'
 import { supabase } from '../supabase'
 import Payback from '../Payback'
+import ProfitCard from '../ProfitCard'
+import { settle } from '../stats'
+import { Categories, CostPerSale, Months } from './ExpenseCharts'
+import { Settle } from './Home'
 import { Empty, Skeleton, useFresh } from '../ui'
 
 const CATEGORIES = ['equipamento', 'filamento', 'embalagem', 'portes', 'taxas', 'manutencao', 'energia', 'outro']
@@ -22,10 +26,6 @@ export default function Expenses({ back }: { back: () => void }) {
   // Descrições já usadas nesta categoria, para completar (o iPhone mostra-as por cima do teclado).
   const past = [...new Set(expenses.filter(x => x.category === cat && x.description).map(x => x.description!))].slice(0, 8)
   const fresh = useFresh(expenses.map(x => x.id), loaded)
-  const byCat = new Map<string, number>()
-  for (const x of expenses) byCat.set(x.category, (byCat.get(x.category) ?? 0) + x.amount)
-  const cats = [...byCat].sort((a, b) => b[1] - a[1])
-  const total = expenses.reduce((n, x) => n + x.amount, 0)
   // Registos agrupados por mês.
   const months: { label: string; sum: number; items: Expense[] }[] = []
   for (const x of expenses.toSorted((a, b) => +new Date(b.spent_at) - +new Date(a.spent_at))) { // a lista vem por id
@@ -53,16 +53,7 @@ export default function Expenses({ back }: { back: () => void }) {
       <button className="back" onClick={back}><ChevronLeft size={22} aria-hidden /> Início</button>
       <header className="top"><h1>Gastos</h1></header>
 
-      {loaded && expenses.length > 0 && (
-        <div className="group st-month ex-total">
-          <small>Gasto no total</small>
-          <b className="ex-big">{eur(total)}</b>
-          <div className="st-split" aria-hidden>{cats.map(([c, v], i) => <i key={c} className={`cat-${i % 4}`} style={{ flexGrow: v, '--i': i } as CSSProperties} />)}</div>
-          <ul className="ex-cats">
-            {cats.map(([c, v], i) => <li key={c}><i className={`cat-${i % 4}`} /><span>{label(c)}</span><b>{eur(v)}</b></li>)}
-          </ul>
-        </div>
-      )}
+      {loaded && <ProfitCard sales={sales} expenses={expenses} />}
 
       <form className="group form ex-form" onSubmit={submit}>
         <h2 className="form-title">Novo gasto</h2>
@@ -80,6 +71,16 @@ export default function Expenses({ back }: { back: () => void }) {
         <small className="hint">Fica no nome de quem registra e conta para o acerto 50/50. Para filamento, use “Comprei mais”.</small>
         <button className="primary" disabled={busy}>{busy ? 'Registrando…' : 'Registrar gasto'}</button>
       </form>
+
+      {loaded && expenses.length > 0 && <>
+        <Categories expenses={expenses} label={label} />
+        <Months expenses={expenses} />
+        <section className="group-wrap">
+          <h2 className="group-title">Quem pagou</h2>
+          <Settle rows={settle(sales, expenses, people)} />
+        </section>
+        <CostPerSale expenses={expenses} sales={sales} label={label} />
+      </>}
 
       {loaded && <Payback sales={sales} expenses={expenses} people={people} />}
 
