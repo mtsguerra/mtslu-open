@@ -3,14 +3,26 @@
 PWA para controlar produção, vendas, gastos e o acerto 50/50 de um pequeno negócio de impressão 3D com dois sócios.
 Feita para iPhone, funciona também no computador.
 
-<img src="docs/inicio.png" alt="Ecrã inicial no modo demo" width="320">
-
 ## O que faz
 
-- Produtos com custo (filamento, energia, embalagem) e margem
-- Vendas por fases: imprimir, enviar, concluir
-- Estoque de filamento e embalagens, descontado automaticamente
-- Gastos, retorno do investimento e acerto 50/50 entre os sócios
+- Produtos com custo (filamento, energia, embalagem) e margem, filtráveis por cor e tempo de impressão
+- Vendas por fases (imprimir, enviar, concluir), com código do pedido, prazo de envio e QR code do envio
+- Calendário com prazos, atrasos e lembretes (dias úteis sem os feriados de Portugal)
+- Estoque de filamento e embalagens descontado sozinho, com previsão de consumo e comparação de preços entre lojas
+- Gastos por categoria e por mês, retorno do investimento e acerto 50/50 entre os sócios
+- Notas e lembretes partilhados e uma lista de ideias de produtos para ver depois
+
+## Telas
+
+Capturas do modo demo, com dados falsos.
+
+| Início | Produtos | Imprimir |
+|---|---|---|
+| <img src="docs/telas/inicio.png" width="240" alt="Início"> | <img src="docs/telas/produtos.png" width="240" alt="Produtos"> | <img src="docs/telas/imprimir.png" width="240" alt="Imprimir"> |
+| **Vender** | **Calendário** | **Filamento** |
+| <img src="docs/telas/vendas.png" width="240" alt="Vender"> | <img src="docs/telas/calendario.png" width="240" alt="Calendário"> | <img src="docs/telas/filamentos.png" width="240" alt="Filamento"> |
+| **Análise** | **Gastos** | **Configurações** |
+| <img src="docs/telas/analise.png" width="240" alt="Análise"> | <img src="docs/telas/gastos.png" width="240" alt="Gastos"> | <img src="docs/telas/config.png" width="240" alt="Configurações"> |
 
 **Stack:** React, TypeScript, Vite, Supabase (Postgres + RLS) e Cloudflare Workers.
 
@@ -23,6 +35,8 @@ VITE_SUPABASE_URL=https://demo.supabase.co VITE_SUPABASE_ANON_KEY=demo npm run d
 ```
 
 Abra http://localhost:5173/?demo. Os dados são falsos e ficam só na memória.
+
+Testes: `npm test` (unitários) e `npm run test:e2e` (uma venda de ponta a ponta no modo demo, com Playwright).
 
 ## Usar com o seu Supabase
 
