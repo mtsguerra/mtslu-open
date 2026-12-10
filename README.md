@@ -8,7 +8,7 @@ Feita para iPhone, funciona também no computador.
 - Produtos com custo (filamento, energia, embalagem) e margem, filtráveis por cor e tempo de impressão
 - Vendas por fases (imprimir, enviar, concluir), com código do pedido, prazo de envio e QR code do envio
 - Calendário com prazos, atrasos e lembretes (dias úteis sem os feriados de Portugal)
-- Estoque de filamento e embalagens descontado sozinho, com previsão de consumo e comparação de preços entre lojas
+- Estoque de filamento e embalagens descontado sozinho, com previsão de consumo
 - Gastos por categoria e por mês, retorno do investimento e acerto 50/50 entre os sócios
 - Notas e lembretes partilhados e uma lista de ideias de produtos para ver depois
 

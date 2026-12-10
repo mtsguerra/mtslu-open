@@ -14,7 +14,7 @@ const redFor = (i: number, n: number) => `color-mix(in srgb, #4A0306 ${n > 4 ? (
 const QUANTITIES = [1, 2, 4, 10]
 const uniq = (xs: string[]) => [...new Set(xs)].sort((a, b) => a.localeCompare(b, 'pt'))
 
-/** Preços de filamento nas lojas (precos.json, atualizado à mão), da compra mais barata para a quantidade escolhida.
+/** Preços de filamento nas lojas (precos.json: aqui só um exemplo, preencher com as lojas que usar), da compra mais barata para a quantidade escolhida.
  *  "Comprei" só lança o gasto; o estoque não muda. */
 export default function Prices({ filaments }: { filaments: Filament[] }) {
   const materials = uniq(offers.map(o => o.material))

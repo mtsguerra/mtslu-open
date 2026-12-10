@@ -1,21 +1,8 @@
 {
-  "checked": "2026-12-10",
+  "checked": "exemplo",
   "offers": [
-    { "store": "eSUN EU", "product": "eSUN PLA Basic 1 kg", "material": "PLA", "colors": null, "kg": 1, "price": 10.99, "confirmed": true,
-      "url": "https://esun3dstoreeu.com/products/epla?VariantsId=14081" },
-    { "store": "Elegoo EU", "product": "Elegoo PLA sem bobina (refil) 1 kg", "material": "PLA", "colors": null, "kg": 1, "price": 12.49, "confirmed": false,
-      "url": "https://eu.elegoo.com/en-es/products/pla-filament-1-75mm-colored-1kg" },
-    { "store": "Elegoo EU", "product": "Elegoo PLA 1 kg", "material": "PLA", "colors": null, "kg": 1, "price": 12.99, "confirmed": false,
-      "url": "https://eu.elegoo.com/en-es/products/pla-filament-1-75mm-colored-1kg" },
-    { "store": "Elegoo EU", "product": "Elegoo PLA 3 kg", "material": "PLA", "colors": null, "kg": 3, "price": 34.99, "confirmed": false,
-      "url": "https://eu.elegoo.com/en-es/products/pla-filament-1-75mm-colored-1kg" },
-    { "store": "Loja PM", "product": "PLA 1 kg Amarelo", "material": "PLA", "colors": ["Amarelo"], "kg": 1, "price": 12.69, "confirmed": true,
-      "url": "https://www.lojapm.pt/product/filamento-3d-pla-diametro-1-75mm-bobina-1kg-amarelo-2" },
-    { "store": "Loja PM", "product": "PLA 1 kg Vermelho", "material": "PLA", "colors": ["Vermelho"], "kg": 1, "price": 12.69, "confirmed": true,
-      "url": "https://www.lojapm.pt/product/filamento-3d-pla-diametro-1-75mm-bobina-1kg-vermelho" },
-    { "store": "Bambu Lab", "product": "PLA Basic refil 1 kg", "material": "PLA", "colors": ["Preto", "Branco", "Vermelho", "Marrom", "Amarelo", "Cinza", "Verde", "Azul"], "kg": 1, "price": 16.99, "confirmed": true,
-      "url": "https://eu.store.bambulab.com/products/pla-basic-filament" },
-    { "store": "Bambu Lab", "product": "PLA Basic com bobina 1 kg", "material": "PLA", "colors": ["Preto", "Branco", "Vermelho", "Marrom", "Amarelo", "Cinza", "Verde", "Azul"], "kg": 1, "price": 19.99, "confirmed": true,
-      "url": "https://eu.store.bambulab.com/products/pla-basic-filament" }
+    { "store": "Loja A", "product": "PLA 1 kg (exemplo)", "material": "PLA", "colors": null, "kg": 1, "price": 15, "confirmed": true, "url": "https://example.com" },
+    { "store": "Loja B", "product": "PLA 3 kg (exemplo)", "material": "PLA", "colors": null, "kg": 3, "price": 40, "confirmed": false, "url": "https://example.com" },
+    { "store": "Loja C", "product": "PLA 1 kg Preto (exemplo)", "material": "PLA", "colors": ["Preto"], "kg": 1, "price": 18, "confirmed": true, "url": "https://example.com" }
   ]
 }
