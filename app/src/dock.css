@@ -1,0 +1,7 @@
+/* Barra flutuante ao centro, em vez de ocupar o fundo todo. */
+.tabs.float {
+  inset: auto auto calc(env(safe-area-inset-bottom) + 12px) 50%; transform: translateX(-50%);
+  gap: 6px; padding: 6px; border: 1px solid var(--group-line); border-radius: 999px; box-shadow: var(--shadow);
+}
+.tabs.float button { flex: none; width: 52px; height: 52px; min-height: 0; border-radius: 50%; }
+.tabs.float button.add { background: var(--red); color: var(--white); }

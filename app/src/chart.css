@@ -1,0 +1,41 @@
+.chart { padding: 8px 4px 4px; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.chart .zero { stroke: var(--line); stroke-width: 1; }
+.chart .tick { font-size: 8px; fill: var(--muted); font-variant-numeric: tabular-nums; }
+.chart .hit { fill: transparent; cursor: pointer; }
+.chart .rev { fill: var(--text); opacity: 0.55; }
+.chart .exp { fill: var(--accent); opacity: 0.55; }
+.chart .on .rev,
+.chart .on .exp { opacity: 1; }
+.chart .on .hit { fill: var(--surface-press); opacity: 0.5; }
+.chart .profit { fill: none; stroke: var(--accent-strong); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .profit-dot { fill: var(--accent-strong); stroke: var(--surface); stroke-width: 2; }
+.chart-read { margin: 8px 4px; font-size: 0.85rem; font-variant-numeric: tabular-nums; }
+.legend .key.line::before { width: 14px; height: 3px; border-radius: 2px; background: var(--accent-strong); }
+.chart-tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 0 4px 4px; }
+.chart-tools .segmented { flex: 1; margin: 0; }
+.donut { display: flex; align-items: center; gap: 16px; padding: 8px 4px; }
+.donut svg { width: 112px; height: 112px; flex: none; }
+.legend-list { flex: 1; min-width: 0; list-style: none; margin: 0; padding: 0; font-size: 0.9rem; }
+.legend-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+.legend-list li > span:last-child { margin-left: auto; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend-list .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+/* entrada: colunas sobem, a linha desenha-se, o donut roda até ao sítio */
+.chart .rev, .chart .exp { transform-box: fill-box; transform-origin: bottom; animation: col-up 600ms var(--ease-out) backwards; }
+.chart .profit { stroke-dasharray: 1; animation: draw 900ms var(--ease-out) backwards 200ms; }
+@keyframes col-up { from { transform: scaleY(0); } }
+@keyframes draw { from { stroke-dashoffset: 1; } }
+.donut svg { animation: donut-in 700ms var(--ease-out) backwards; }
+@keyframes donut-in { from { transform: rotate(-60deg) scale(0.85); opacity: 0; } }
+.donut-sum { font-size: 13px; font-weight: 700; fill: var(--text); font-variant-numeric: tabular-nums; }
+.donut-cap { font-size: 9px; fill: var(--muted); }
+.week { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 12px; }
+.week-cols { display: flex; gap: 8px; height: 130px; }
+.week-cols span { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 6px; min-width: 0; }
+.week-cols small { font-size: 0.68rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.week-cols i { width: 100%; max-width: 34px; height: max(4px, calc(var(--h) * 84px)); border-radius: 7px; background: var(--text); opacity: 0.85; transform-origin: bottom;
+  animation: col-up 600ms var(--ease-out) backwards calc(var(--i) * 50ms); }
+.week-cols b { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
+.week-cols .best i { background: var(--accent); opacity: 1; }
+.week-cols .best b, .week-cols .best small { color: var(--accent-text); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) { .chart .rev, .chart .exp, .chart .profit, .donut svg, .week-cols i { animation: none !important; } }

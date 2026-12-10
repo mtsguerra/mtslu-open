@@ -1,0 +1,41 @@
+.sm-toggle { position: fixed; z-index: 16; right: 12px; top: calc(env(safe-area-inset-top) + 6px); }
+.sm-toggle, .fab {
+  display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 14px;
+  border: 0; border-radius: 22px; background: var(--bg); color: var(--text); font: inherit; font-weight: 600; cursor: pointer;
+}
+/* "+ Novo" flutuante, mesmo desenho do Menu, por cima da barra de separadores */
+.fab {
+  position: fixed; z-index: 14; right: 12px; bottom: calc(env(safe-area-inset-bottom) + 72px);
+  background: var(--red); color: var(--white);
+  transition: transform var(--fast) var(--ease-out);
+}
+.fab:active { transform: scale(0.95); transition-duration: 60ms; }
+/* espaço para o fim da página não ficar por baixo do "+ Novo" (72px + 44px de altura + folga) */
+main:has(.fab) { padding-bottom: calc(env(safe-area-inset-bottom) + 132px); }
+.sm-textWrap { height: 1.2em; overflow: hidden; line-height: 1.2; text-align: right; }
+.sm-words { display: flex; flex-direction: column; }
+.sm-icon { position: relative; width: 14px; height: 14px; }
+.sm-icon span { position: absolute; top: 6px; left: 0; width: 14px; height: 2px; border-radius: 2px; background: currentColor; }
+.sm-icon span + span { transform: rotate(90deg); }
+
+.sm-layers { position: fixed; inset: 0; z-index: 15; overflow: hidden; visibility: hidden; touch-action: pan-y; }
+.sm-layer { position: absolute; inset: 0; }
+.sm-back { background: var(--oxblood); }
+.sm-mid { background: var(--red); }
+.sm-panel {
+  background: var(--bg); overflow-y: auto;
+  padding: calc(env(safe-area-inset-top) + 72px) 24px calc(env(safe-area-inset-bottom) + 24px);
+}
+.sm-panel ul { counter-reset: sm; list-style: none; margin: 0 auto; padding: 0; max-width: 480px; }
+.sm-panel li { overflow: hidden; }
+.sm-item {
+  display: flex; align-items: flex-start; justify-content: space-between; width: 100%; padding: 8px 0;
+  border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; counter-increment: sm;
+  font-size: clamp(2rem, 10vw, 2.8rem); font-weight: 700; line-height: 1.1; letter-spacing: -0.03em; text-transform: uppercase;
+}
+.sm-item::after {
+  content: counter(sm, decimal-leading-zero); font-size: 0.9rem; font-weight: 400; letter-spacing: 0;
+  color: var(--accent-text); opacity: var(--sm-num, 0);
+}
+.sm-item[aria-current='page'] { color: var(--accent-text); }
+.sm-label { display: inline-block; transform-origin: 50% 100%; }
